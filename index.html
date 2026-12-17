@@ -43,7 +43,7 @@ header h1 b{color:var(--acc)}
 </style>
 <div id="app">
 <header>
-  <h1><span class="wide">Visionneuse </span><b>CNC</b> <small style="font-size:11px;color:var(--mute);font-weight:500">v3</small></h1>
+  <h1><span class="wide">Visionneuse </span><b>CNC</b> <small style="font-size:11px;color:var(--mute);font-weight:500">v4</small></h1>
   <span id="fname">—</span>
   <select id="prog" hidden aria-label="Programme du ZIP"></select>
   <button class="btn pri" id="open">Ouvrir</button>
@@ -92,6 +92,7 @@ h2{font-size:15px;margin:12px 0 4px;color:var(--acc);font-weight:700}
     <button id="bZin" aria-label="Zoom avant">+</button>
     <button id="bZout" aria-label="Zoom arrière">−</button>
     <button id="bFit" title="Ajuster la vue" aria-label="Ajuster la vue">⤢</button>
+    <button id="bPan" title="Afficher la plaque" aria-label="Plaque">▭</button>
     <button id="bTool" title="Largeur réelle de la fraise" aria-label="Largeur de fraise">Ø</button>
     <button id="bRap" class="on" title="Afficher les rapides" aria-label="Rapides">G0</button>
   </div>
@@ -317,13 +318,14 @@ let W=0,H=0,dpr=1;
 function scr(p){return [W/2+(p[0]-S.v.cu)*S.v.s,H/2-(p[1]-S.v.cv)*S.v.s]}
 function fit(){
   const pts=[];const [pw,ph]=cfg.pan==='0'?[0,0]:cfg.pan.split('x').map(Number);
-  if(pw)for(const sx of[-1,1])for(const sy of[-1,1])pts.push([sx*pw/2,sy*ph/2,0]);
-  for(const s of S.segs){pts.push(s.a,s.b)}
+  if(pw&&S.showPan)for(const sx of[-1,1])for(const sy of[-1,1])pts.push([sx*pw/2,sy*ph/2,0]);
+  for(const s of S.segs){if(!s.r&&Math.min(s.a[2],s.b[2])<0)pts.push(s.a,s.b)}
+  if(!pts.length)for(const s of S.segs)pts.push(s.a,s.b);
   if(!pts.length)return;
   let a=[1e9,1e9,-1e9,-1e9];
   const step=Math.max(1,Math.floor(pts.length/4000));
   for(let i=0;i<pts.length;i+=step){const q=proj(...pts[i]);a=[Math.min(a[0],q[0]),Math.min(a[1],q[1]),Math.max(a[2],q[0]),Math.max(a[3],q[1])]}
-  S.v.cu=(a[0]+a[2])/2;S.v.cv=(a[1]+a[3])/2;S.v.s=Math.min((W-40)/Math.max(a[2]-a[0],1),(H-70)/Math.max(a[3]-a[1],1));
+  S.v.cu=(a[0]+a[2])/2;S.v.cv=(a[1]+a[3])/2;S.v.s=Math.min((W-90)/Math.max(a[2]-a[0],1),(H-110)/Math.max(a[3]-a[1],1));S.v.cu+=35/S.v.s;S.v.cv+=5/S.v.s;
 }
 function resize(){const r=cv.getBoundingClientRect();dpr=devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;}
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim()||getComputedStyle(document.body).getPropertyValue(n).trim();
@@ -335,7 +337,7 @@ function draw(){
   const dark=matchMedia('(prefers-color-scheme: dark)').matches&&document.documentElement.dataset.theme!=='light'||document.documentElement.dataset.theme==='dark';
   const [pw,ph]=cfg.pan==='0'?[0,0]:cfg.pan.split('x').map(Number);
   // panneau
-  if(pw){const ep=+cfg.ep||15;ctx.beginPath();
+  if(pw&&S.showPan){const ep=+cfg.ep||15;ctx.beginPath();
     const top=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>scr(proj(a*pw/2,b*ph/2,0)));
     if(S.mode==='3d'){const bot=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>scr(proj(a*pw/2,b*ph/2,-ep)));
       ctx.fillStyle=dark?'#3a332a':'#e4d8c3';ctx.beginPath();bot.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();ctx.fill();
@@ -417,6 +419,7 @@ $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const t=b.
   if(t==='2d'||t==='3d'){if(S.mode!==t){S.mode=t;fit()}legend();draw()}
   if(t==='code'){const d=$('code').querySelector('.cur');d&&d.scrollIntoView({block:'center'})}};
 $('bFit').onclick=()=>{fit();draw()};
+$('bPan').onclick=()=>{S.showPan=!S.showPan;$('bPan').classList.toggle('on',S.showPan);fit();draw()};
 $('bZin').onclick=()=>{zoomAt([W/2,H/2],1.6);draw()};$('bZout').onclick=()=>{zoomAt([W/2,H/2],1/1.6);draw()};
 $('bTool').onclick=()=>{S.showTool=!S.showTool;$('bTool').classList.toggle('on',S.showTool);draw()};
 $('bRap').onclick=()=>{S.showRap=!S.showRap;$('bRap').classList.toggle('on',S.showRap);legend();draw()};

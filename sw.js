@@ -1,4 +1,4 @@
-const V='cncv-4';
+const V='cncv-5';
 const FILES=['./','./index.html','./jszip.min.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==V&&n!=='cncv-share').map(n=>caches.delete(n)))).then(()=>self.clients.claim()))});
