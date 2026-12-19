@@ -43,7 +43,7 @@ header h1 b{color:var(--acc)}
 </style>
 <div id="app">
 <header>
-  <h1><span class="wide">Visionneuse </span><b>CNC</b> <small style="font-size:11px;color:var(--mute);font-weight:500">v4</small></h1>
+  <h1><span class="wide">Visionneuse </span><b>CNC</b> <small style="font-size:11px;color:var(--mute);font-weight:500">v5</small></h1>
   <span id="fname">—</span>
   <select id="prog" hidden aria-label="Programme du ZIP"></select>
   <button class="btn pri" id="open">Ouvrir</button>
@@ -62,6 +62,10 @@ header h1 b{color:var(--acc)}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;-webkit-user-select:none;user-select:none}
 #hud{position:absolute;left:8px;top:8px;right:8px;pointer-events:none;display:flex;flex-direction:column;gap:2px;font-size:12px}
 #hud .ln{background:color-mix(in srgb,var(--card) 88%,transparent);border:1px solid var(--line);border-radius:7px;padding:3px 7px;align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#views{position:absolute;left:8px;bottom:8px;display:flex;gap:4px;flex-wrap:wrap;max-width:calc(100% - 70px)}
+#views button{min-height:38px;padding:0 9px;border-radius:9px;border:1px solid var(--line);background:color-mix(in srgb,var(--card) 92%,transparent);font-weight:700;font-size:13px;cursor:pointer}
+#views button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+#hud.lcd .ln{background:#b9c98f;color:#1d2a12;border-color:#7d8d55}
 #tools{position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:6px}
 #tools button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:color-mix(in srgb,var(--card) 92%,transparent);font-weight:700;font-size:13px;cursor:pointer}
 #tools button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
@@ -86,6 +90,8 @@ h2{font-size:15px;margin:12px 0 4px;color:var(--acc);font-weight:700}
 </style>
 <div id="stage">
   <canvas id="cv"></canvas>
+  <canvas id="cv3" style="display:none"></canvas>
+  <div id="views" style="display:none"><button data-v="iso">ISO</button><button data-v="face">Face</button><button data-v="dessus">Dessus</button><button data-v="suivre">Suivre</button><button data-v="machine">Machine</button></div>
   <div id="hud"><div class="ln mono" id="hl1">Chargement…</div><div class="ln mono" id="hl2"></div></div>
   <div id="legend"></div>
   <div id="tools">
@@ -191,6 +197,9 @@ M5
 M30
 </script>
 <script src="jszip.min.js" async></script>
+<script src="three.min.js"></script>
+<script src="OrbitControls.js"></script>
+<script src="sim3d.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i);
@@ -333,6 +342,9 @@ function depthCol(z){const ep=+cfg.ep||15;const t=Math.max(0,Math.min(1,-z/ep));
   const a=[126,183,222],b=[12,52,86];return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')})`}
 
 function draw(){
+  if(S.mode==='3d'&&window.Sim3D&&Sim3D.ok){if(!S.segs.length)return;const k=curIdx(),segs=S.segs,done=k.i;
+    const cur=segs[Math.min(done,segs.length-1)];const pos=done>=segs.length?segs[segs.length-1].b:lerp(cur.a,cur.b,k.f);
+    Sim3D.update(S,cfg,k,pos,{showPan:!!S.showPan});hud(done,cur,pos);return}
   ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
   const dark=matchMedia('(prefers-color-scheme: dark)').matches&&document.documentElement.dataset.theme!=='light'||document.documentElement.dataset.theme==='dark';
   const [pw,ph]=cfg.pan==='0'?[0,0]:cfg.pan.split('x').map(Number);
@@ -378,7 +390,9 @@ function draw(){
   if(S.mode==='3d'){const P2=scr(proj(pos[0],pos[1],pos[2]+40));ctx.strokeStyle='#c0392b';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(...P);ctx.lineTo(...P2);ctx.stroke()}
   ctx.strokeStyle='#c0392b';ctx.lineWidth=2;ctx.beginPath();ctx.arc(P[0],P[1],r,0,7);ctx.stroke();
   ctx.beginPath();ctx.moveTo(P[0]-r-5,P[1]);ctx.lineTo(P[0]+r+5,P[1]);ctx.moveTo(P[0],P[1]-r-5);ctx.lineTo(P[0],P[1]+r+5);ctx.lineWidth=1;ctx.stroke();
-  // HUD
+  hud(done,cur,pos);
+}
+function hud(done,cur,pos){const segs=S.segs;
   const ln=done>=segs.length?segs[segs.length-1].ln:cur.ln;
   $('hl1').textContent='N'+(ln+1)+'  '+(S.lines[ln]||'').trim();
   $('hl2').textContent=`X${pos[0].toFixed(2)} Y${pos[1].toFixed(2)} Z${pos[2].toFixed(2)}  ${cur.r?'RAPIDE':'F'+(cur.f||0)}  ${fmtT(S.T?S.t:0)}/${fmtT(S.T)}`;
@@ -416,13 +430,15 @@ $('bNext').onclick=()=>stepLine(1);$('bPrev').onclick=()=>stepLine(-1);
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const t=b.dataset.t;
   document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
   $('code').classList.toggle('on',t==='code');$('ctl').classList.toggle('on',t==='ctl');
-  if(t==='2d'||t==='3d'){if(S.mode!==t){S.mode=t;fit()}legend();draw()}
+  if(t==='2d'||t==='3d'){const ch=S.mode!==t;S.mode=t;set3d(t==='3d'&&!!window.Sim3D&&Sim3D.ok);if(t==='2d'){resize();if(ch)fit()}legend();draw()}
   if(t==='code'){const d=$('code').querySelector('.cur');d&&d.scrollIntoView({block:'center'})}};
-$('bFit').onclick=()=>{fit();draw()};
+$('bFit').onclick=()=>{if(S.is3d)return Sim3D.setView('iso');fit();draw()};
 $('bPan').onclick=()=>{S.showPan=!S.showPan;$('bPan').classList.toggle('on',S.showPan);fit();draw()};
-$('bZin').onclick=()=>{zoomAt([W/2,H/2],1.6);draw()};$('bZout').onclick=()=>{zoomAt([W/2,H/2],1/1.6);draw()};
+$('bZin').onclick=()=>{if(S.is3d)return Sim3D.zoom(1.5);zoomAt([W/2,H/2],1.6);draw()};$('bZout').onclick=()=>{if(S.is3d)return Sim3D.zoom(1/1.5);zoomAt([W/2,H/2],1/1.6);draw()};
+function set3d(on){S.is3d=on;cv.style.display=on?'none':'block';$('cv3').style.display=on?'block':'none';$('views').style.display=on?'flex':'none';$('legend').style.display=on?'none':'flex';$('bTool').style.display=on?'none':'';$('hud').classList.toggle('lcd',on);$('bRap').classList.toggle('on',on?!!S.path3d:S.showRap);Sim3D.show(on)}
+$('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.v==='machine')Sim3D.toggleMachine();else Sim3D.setView(b.dataset.v);draw()};
 $('bTool').onclick=()=>{S.showTool=!S.showTool;$('bTool').classList.toggle('on',S.showTool);draw()};
-$('bRap').onclick=()=>{S.showRap=!S.showRap;$('bRap').classList.toggle('on',S.showRap);legend();draw()};
+$('bRap').onclick=()=>{if(S.is3d){const v=Sim3D.togglePath();S.path3d=v;$('bRap').classList.toggle('on',v);return draw()}S.showRap=!S.showRap;$('bRap').classList.toggle('on',S.showRap);legend();draw()};
 for(const [id,k] of [['sPan','pan'],['sEp','ep'],['sTool','tool'],['sRap','rap']])$(id).addEventListener('change',()=>{cfg[k]=$(id).value;try{localStorage.setItem('cncv_cfg',JSON.stringify(cfg))}catch(e){}
   const t=S.t>=S.T;analyse();if(t)S.t=S.T;if(k==='pan')fit();legend();draw()});
 
@@ -450,7 +466,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
 new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 
 /* ---------- Démarrage ---------- */
-resize();legend();
+resize();legend();if(window.Sim3D)Sim3D.init($('cv3'));
 let start=null;try{start=JSON.parse(localStorage.getItem('cncv_last')||'null')}catch(e){}
 if(start&&start.text)load(start.text,start.name);else load($('demo').textContent,'Exemple · POCHE-64x45-P6.cnc');
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
